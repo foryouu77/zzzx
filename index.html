@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>foryu</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        body {
+            background-color: #ffffff;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+            margin: 0;
+            padding: 0;
+        }
+        
+        /* Gaya Kado 3D Minimalis */
+        .gift-container {
+            perspective: 1000px;
+        }
+        .gift-box {
+            position: relative;
+            width: 220px;
+            height: 220px;
+            transform-style: preserve-3d;
+            transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            cursor: pointer;
+        }
+        .gift-box:hover {
+            transform: scale(1.05);
+        }
+        .gift-box.wobble {
+            animation: wobble 0.8s ease-in-out infinite alternate;
+        }
+        
+        /* Animasi Tutup Kado Terbang */
+        .gift-lid {
+            transition: all 0.8s cubic-bezier(0.19, 1, 0.22, 1);
+            transform-origin: bottom right;
+        }
+        .gift-box.open .gift-lid {
+            transform: translate3d(80px, -220px, 100px) rotateZ(55deg) rotateX(30deg) scale(0.8);
+            opacity: 0;
+        }
+        
+        /* Desain Foto Prank Berukuran Besar */
+        .cascade-photo {
+            position: absolute;
+            pointer-events: auto;
+            transition: transform 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.4s ease;
+            box-shadow: 0 30px 60px -12px rgba(0, 0, 0, 0.3);
+            border: 12px solid white;
+            border-radius: 12px;
+            width: 380px; /* Ukuran besar */
+            max-width: 90vw;
+            z-index: 50;
+        }
+        @media (min-width: 768px) {
+            .cascade-photo {
+                width: 500px; /* Sangat besar di PC/Tablet */
+            }
+        }
+        .cascade-photo:hover {
+            transform: scale(1.05) !important;
+            z-index: 100 !important;
+            cursor: pointer;
+        }
+
+        @keyframes wobble {
+            0% { transform: rotate(-5deg) scale(1); }
+            100% { transform: rotate(5deg) scale(1.03); }
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center relative select-none">
+
+    <!-- Canvas Konfeti -->
+    <canvas id="confetti-canvas" class="absolute inset-0 w-full h-full pointer-events-none z-30"></canvas>
+
+    <!-- Area Utama: Hanya Ada Kotak Kado Tanpa Teks Apapun -->
+    <main class="z-10 flex items-center justify-center">
+        <div class="gift-container flex flex-col items-center justify-center">
+            <div id="gift-box-element" class="gift-box wobble flex items-center justify-center" onclick="bukaKado()">
+                
+                <!-- Tutup Kado Merah & Pita Kuning -->
+                <div class="gift-lid absolute w-[230px] h-[55px] -top-[48px] bg-gradient-to-r from-rose-500 to-rose-600 rounded-t-lg z-20 flex items-center justify-center shadow-lg border-b border-rose-700">
+                    <div class="absolute h-full w-10 bg-amber-400 left-1/2 -translate-x-1/2"></div>
+                    <div class="absolute -top-[30px] w-16 h-16 border-[6px] border-amber-400 rounded-full -left-[-60px]"></div>
+                    <div class="absolute -top-[30px] w-16 h-16 border-[6px] border-amber-400 rounded-full -right-[-60px]"></div>
+                </div>
+                
+                <!-- Badan Kado -->
+                <div class="absolute w-full h-full bg-gradient-to-br from-rose-600 to-rose-700 rounded-b-2xl shadow-2xl border-t border-rose-500 overflow-hidden flex items-center justify-center">
+                    <div class="absolute h-full w-10 bg-amber-400 left-1/2 -translate-x-1/2"></div>
+                    <div class="absolute w-full h-10 bg-amber-400 top-1/2 -translate-y-1/2"></div>
+                </div>
+                
+            </div>
+        </div>
+
+        <!-- Wadah untuk memuntahkan foto secara beruntun -->
+        <div id="photo-container" class="absolute inset-0 w-full h-full pointer-events-none overflow-hidden"></div>
+    </main>
+
+    <script>
+        
+        // =========================================================================
+        // ATUR FOTO KAMU DI SINI:
+        // Gantilah "download (1).jpg" di bawah ini dengan nama file foto kamu sendiri!
+        // Contoh: "temanku_jelek.png" atau tetap "foto.jpg"
+        // =========================================================================
+        const SOURCE_FOTO = "download (1).jpg"; 
+
+        // Berapa kali foto akan muncul berturut-turut
+        const TOTAL_FOTO_KELUAR = 50; 
+        
+        // Jeda waktu antar foto yang keluar (dalam milidetik - makin kecil makin cepat)
+        const KECEPATAN_SEMBURAN = 120; 
+
+        // =========================================================================
+
+        let audioCtx = null;
+        let isOpened = false;
+        let spawnInterval = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+        }
+
+        // Efek suara pop instan saat foto melayang keluar
+        function playPopSound() {
+            initAudio();
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(300 + Math.random() * 400, audioCtx.currentTime);
+                gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.15);
+            } catch (e) {}
+        }
+
+        // Melodi sukses saat kado pertama kali diklik
+        function playSuccessMelody() {
+            initAudio();
+            const notes = [330, 392, 523, 659, 783];
+            notes.forEach((freq, index) => {
+                setTimeout(() => {
+                    try {
+                        const osc = audioCtx.createOscillator();
+                        const gain = audioCtx.createGain();
+                        osc.type = 'triangle';
+                        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                        gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+                        osc.connect(gain);
+                        gain.connect(audioCtx.destination);
+                        osc.start();
+                        osc.stop(audioCtx.currentTime + 0.3);
+                    } catch(e) {}
+                }, index * 90);
+            });
+        }
+
+        const canvas = document.getElementById("confetti-canvas");
+        const ctx = canvas.getContext("2d");
+        let confetti = [];
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        class ConfettiParticle {
+            constructor() {
+                this.x = canvas.width / 2;
+                this.y = canvas.height / 2;
+                this.size = Math.random() * 12 + 6;
+                this.color = `hsl(${Math.random() * 360}, 95%, 60%)`;
+                this.angle = Math.random() * Math.PI * 2;
+                this.speed = Math.random() * 20 + 10;
+                this.friction = 0.96;
+                this.gravity = 0.35;
+                this.opacity = 1;
+                this.rotation = Math.random() * 360;
+                this.rotationSpeed = Math.random() * 10 - 5;
+            }
+            update() {
+                this.speed *= this.friction;
+                this.x += Math.cos(this.angle) * this.speed;
+                this.y += Math.sin(this.angle) * this.speed + this.gravity;
+                this.opacity -= 0.012;
+                this.rotation += this.rotationSpeed;
+            }
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate((this.rotation * Math.PI) / 180);
+                ctx.fillStyle = this.color;
+                ctx.globalAlpha = this.opacity;
+                ctx.fillRect(-this.size / 2, -this.size / 2, this.size, this.size);
+                ctx.restore();
+            }
+        }
+
+        function triggerConfetti() {
+            for (let i = 0; i < 150; i++) {
+                confetti.push(new ConfettiParticle());
+            }
+            animateConfetti();
+        }
+
+        function animateConfetti() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            confetti.forEach((p, idx) => {
+                p.update();
+                p.draw();
+                if (p.opacity <= 0) {
+                    confetti.splice(idx, 1);
+                }
+            });
+            if (confetti.length > 0) {
+                requestAnimationFrame(animateConfetti);
+            }
+        }
+
+        function bukaKado() {
+            if (isOpened) return;
+            isOpened = true;
+
+            const gift = document.getElementById("gift-box-element");
+            gift.classList.remove("wobble");
+            gift.classList.add("open");
+
+            playSuccessMelody();
+            triggerConfetti();
+
+            let count = 0;
+            const container = document.getElementById("photo-container");
+            container.innerHTML = ''; 
+
+            spawnInterval = setInterval(() => {
+                if (count >= TOTAL_FOTO_KELUAR) {
+                    clearInterval(spawnInterval);
+                    return;
+                }
+                buatFotoPrank();
+                count++;
+            }, KECEPATAN_SEMBURAN);
+        }
+
+        function buatFotoPrank() {
+            const container = document.getElementById("photo-container");
+            const photoCard = document.createElement("div");
+            photoCard.className = "cascade-photo opacity-0";
+            
+            // Membuat element gambar (img) murni
+            const img = document.createElement("img");
+            img.src = SOURCE_FOTO;
+            img.className = "w-full h-auto aspect-square object-cover bg-gray-100 rounded shadow-inner";
+            img.alt = "Foto Prank";
+            
+            // Fallback jika file gambar tidak ditemukan / error
+            img.onerror = function() {
+                img.src = "https://placehold.co/600x600/ffffff/e11d48?text=FOTO+TIDAK+ADA";
+            };
+            
+            photoCard.appendChild(img);
+            container.appendChild(photoCard);
+            
+            playPopSound();
+
+            const screenWidth = window.innerWidth;
+            const screenHeight = window.innerHeight;
+            const cardWidth = screenWidth > 768 ? 500 : 380;
+            
+            // Mulai muncul dari posisi kado di tengah
+            const startX = (screenWidth / 2) - (cardWidth / 2);
+            const startY = (screenHeight / 2) - 180;
+            
+            photoCard.style.left = `${startX}px`;
+            photoCard.style.top = `${startY}px`;
+            photoCard.style.transform = `scale(0.05) rotate(0deg)`;
+
+            // Lokasi tujuan acak di layar agar menumpuk berantakan
+            const targetX = (Math.random() * (screenWidth - cardWidth - 20)) + 10;
+            const targetY = (Math.random() * (screenHeight - (cardWidth * 0.9))) + 10;
+            const randomRotation = (Math.random() * 36) - 18; // Kemiringan acak
+            const randomScale = 0.9 + (Math.random() * 0.2); // Sedikit variasi ukuran
+
+            photoCard.offsetHeight; // Triger layout reflow
+
+            // Animasi meluncur keluar secara instan
+            setTimeout(() => {
+                photoCard.style.left = `${targetX}px`;
+                photoCard.style.top = `${targetY}px`;
+                photoCard.style.transform = `scale(${randomScale}) rotate(${randomRotation}deg)`;
+                photoCard.classList.remove("opacity-0");
+            }, 30);
+
+            // Jika diklik, hilangkan foto tersebut (agar seru bisa di-pop)
+            photoCard.addEventListener('click', (e) => {
+                e.stopPropagation();
+                playPopSound();
+                photoCard.style.transform = `scale(0.1) rotate(${randomRotation * 2}deg) translateY(-500px)`;
+                photoCard.style.opacity = '0';
+                setTimeout(() => {
+                    photoCard.remove();
+                }, 400);
+            });
+        }
+
+        // Klik di mana saja di latar belakang putih untuk meriset kado kembali seperti semula
+        document.body.addEventListener('click', (e) => {
+            if (isOpened && (e.target === document.body || e.target.id === 'photo-container')) {
+                if (spawnInterval) clearInterval(spawnInterval);
+                document.getElementById("photo-container").innerHTML = '';
+                
+                const gift = document.getElementById("gift-box-element");
+                gift.classList.remove("open");
+                gift.classList.add("wobble");
+                
+                isOpened = false;
+            }
+        });
+    </script>
+</body>
+</html>
